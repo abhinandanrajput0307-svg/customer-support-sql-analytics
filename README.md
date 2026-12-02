@@ -56,3 +56,43 @@ The `support_analytics` database uses a star-inspired relational layout with two
 |    | account_tier | ENUM  |
 |    | signup_date  | DATE  |
 +---------------------------+
+```
+
+<details>
+<summary><strong>View Table Definitions & Cardinality Details</strong></summary>
+
+* **`agents` -> `chat_interactions` (`1 : Many`):** Links each chat to the handling agent's `tier` (`Tier 1`–`Tier 3`) and `shift` (`Morning`, `Evening`, `Night`).
+* **`customers` -> `chat_interactions` (`1 : Many`):** Links each chat to the customer's `account_tier` (`Free`, `Pro`, `Enterprise`) and tracks repeat sessions per customer.
+* **`chat_interactions`:** Central fact table capturing timestamps, queue `wait_time_seconds`, `topic`, `resolution_status` (`Resolved`, `Escalated`, `Unresolved`), and nullable `csat_score` (`1–5`).
+
+</details>
+
+---
+
+## Analytical Tasks & SQL Techniques
+
+| SQL Concept | Implementation in Project | Purpose |
+| :--- | :--- | :--- |
+| **Window Functions** | `LAG(chat_end_time) OVER (PARTITION BY customer_id ORDER BY chat_start_time)` | Measures elapsed hours between consecutive chats per customer (Task 4). |
+| **Partitioned Ranking** | `ROW_NUMBER() OVER (PARTITION BY shift ORDER BY avg_csat DESC)` | Ranks agents strictly against peers working the same shift (Task 3). |
+| **Conditional Aggregation** | `SUM(CASE WHEN resolution_status = 'Resolved' THEN 1 ELSE 0 END)` | Computes resolved, escalated, and SLA-breached counts in a single scan (Tasks 2 & 5). |
+| **Defensive Joins & Nulls** | `LEFT JOIN` from dimensions + `NULLIF(total_chats, 0)` | Preserves zero-activity records and prevents division-by-zero errors. |
+| **Recursive CTEs** | `WITH RECURSIVE seq AS (...)` | Generates 100 customers and 1,200 interactions natively without external CSVs. |
+
+---
+
+## Project Scope & Limitations
+
+> **Note on Synthetic Data:** All 1,200 interaction rows are generated programmatically in MySQL using `RAND()` across March 2026 to make the repository self-contained and reproducible.
+
+* **Uniform Distribution:** Wait times (`20–450s`), topics, and resolution outcomes (`~70%` Resolved, `~18%` Escalated, `~12%` Unresolved) follow uniform random probabilities rather than real-world peak-hour surges or topic-specific bottlenecks. Query outputs validate analytical accuracy rather than empirical trends.
+* **Overlapping Session Windows:** Because `chat_start_time` is randomized per row, a customer may occasionally have two simulated sessions overlap (`chat_start_time < previous_chat_end_time`), yielding negative elapsed intervals unless filtered with `hours_since_last_chat >= 0`.
+* **Random Agent Routing:** Chats are distributed uniformly across all 15 agents rather than routing complex escalations strictly to `Tier 2` or `Tier 3` specialists.
+
+---
+
+## Quick Start
+
+1. **Create Schema:** Run `01_schema.sql` to initialize the `support_analytics` database and tables.
+2. **Load Synthetic Data:** Run `02_data_population.sql` to insert 15 agents, 100 customers, and 1,200 interactions.
+3. **Execute Analysis:** Run `03_analysis_queries.sql` in **MySQL 8.0+** (required for window functions and recursive CTEs).
