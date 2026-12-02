@@ -1,49 +1,58 @@
-Customer Support SQL Analytics
-An end-to-end MySQL analytics project modeling customer chat support operations across 15 agents, 100 customers, and 1,200 support interactions. Built to translate real-world contact center KPIs—queue wait times, handle duration, First Contact Resolution (FCR), SLA compliance, CSAT, and repeat contacts—into actionable operational reporting.
+# Customer Support SQL Analytics
 
-Business Problem & Objectives
-Support operations teams need visibility into where customer friction occurs and whether delays stem from staffing gaps or complex issue types. This project answers six core operational questions:
+![MySQL](https://img.shields.io/badge/MySQL-8.0+-4479A1?style=flat-square&logo=mysql&logoColor=white)
+![SQL](https://img.shields.io/badge/SQL-Window_Functions_%7C_CTEs-00758F?style=flat-square)
+![Domain](https://img.shields.io/badge/Domain-Customer_Support_Operations-2EA44F?style=flat-square)
 
-Shift Performance & Efficiency: Compare chat volume, average queue wait time, average handle time, and CSAT across Morning, Evening, and Night shifts.
+An end-to-end **MySQL** analytics project modeling customer chat support operations across **15 agents**, **100 customers**, and **1,200 interactions**. Designed to translate real-world contact center KPIs—queue wait time, handle duration, First Contact Resolution (FCR), SLA compliance, CSAT, and 24-hour repeat contacts—into structured operational reporting.
 
-Topic Friction & Escalations: Measure resolution and escalation rates by contact topic (Billing, Account Access, Bug Report, Subscription, Technical Issue).
+---
 
-Agent Performance Scorecards: Rank agents within their respective shifts by average CSAT alongside total chat volume.
+## Table of Contents
+- [Business Objectives](#business-objectives)
+- [Database Schema & ER Diagram](#database-schema--er-diagram)
+- [Analytical Tasks & SQL Techniques](#analytical-tasks--sql-techniques)
+- [Project Scope & Limitations](#project-scope--limitations)
+- [Quick Start](#quick-start)
 
-24-Hour Repeat Contact Detection: Flag consecutive interactions from the same customer occurring within 24 hours of a previous chat ending.
+---
 
-SLA Breach Impact by Account Tier: Track queue wait times exceeding the 120-second SLA threshold across Free, Pro, and Enterprise customers.
+## Business Objectives
 
-Hourly Arrival Heatmap: Categorize hourly chat volume (Peak, Moderate, Low) alongside average wait times to support workforce scheduling.
+Support operations leadership needs visibility into whether queue delays stem from staffing gaps or complex issue types. This project answers six core operational questions:
 
-Database Schema
-The support_analytics database follows a star-inspired relational design with two dimension tables (agents, customers) and one central fact table (chat_interactions):
+| # | Analysis Area | Core Business Question | Primary KPIs |
+| :- | :--- | :--- | :--- |
+| **1** | **Shift Efficiency** | How do workload and experience compare across Morning, Evening, and Night shifts? | `total_chats`, `avg_wait_seconds`, `avg_handle_minutes`, `avg_csat` |
+| **2** | **Topic Friction** | Which contact topics drive the highest escalations and lowest resolution rates? | `resolution_rate_pct`, `total_resolved`, `total_escalated` |
+| **3** | **Agent Scorecards** | How does each agent perform relative to peers on the same shift? | `total_chats_handled`, `avg_csat`, `shift_csat_rank` |
+| **4** | **Repeat Contacts** | Which customers initiate a follow-up chat within 24 hours of a previous session ending? | `hours_since_last_chat` (`<= 24 hrs`) |
+| **5** | **SLA Tier Impact** | Are `Enterprise` or `Pro` accounts breaching the 120-second queue SLA? | `breached_chats`, `breach_rate_pct`, `avg_wait_seconds` |
+| **6** | **Hourly Heatmap** | Which hours of the day experience `Peak`, `Moderate`, or `Low` arrival volume? | `chat_hour` (`0–23`), `volume_category`, `avg_wait_seconds` |
 
-agents: Stores agent_id (PK), agent_name, tier (Tier 1–Tier 3), shift (Morning, Evening, Night), and hire_date.
+---
 
-customers: Stores customer_id (PK), customer_name, email, account_tier (Free, Pro, Enterprise), and signup_date.
+## Database Schema & ER Diagram
 
-chat_interactions: Stores chat_id (PK), customer_id (FK), agent_id (FK), chat_start_time, chat_end_time, wait_time_seconds, topic, resolution_status (Resolved, Escalated, Unresolved), and csat_score (1–5, nullable for unrated chats).
+The `support_analytics` database uses a star-inspired relational layout with two dimension tables (`agents`, `customers`) and one central fact table (`chat_interactions`) at the grain of **one row per chat session**.
 
-SQL Techniques Demonstrated
-Window Functions: LAG() with PARTITION BY customer_id ORDER BY chat_start_time to calculate elapsed hours between consecutive customer chats; ROW_NUMBER() with PARTITION BY shift for intra-shift agent rankings.
-
-Conditional Aggregation: SUM(CASE WHEN ... THEN 1 ELSE 0 END) to compute resolution counts, escalation counts, and SLA breaches in a single table scan.
-
-Defensive SQL & Null Handling: NULLIF() to prevent division-by-zero errors in rate calculations, LEFT JOINs from dimension tables to retain zero-activity records, and natural AVG() exclusion of NULL CSAT ratings.
-
-Common Table Expressions (CTEs) & Recursive Generation: Multi-step analytical CTEs for clean metric separation, plus recursive CTEs (WITH RECURSIVE) to generate reproducible customer and interaction records without external CSV dependencies.
-
-Project Scope & Limitations
-Synthetic Uniform Data Distribution: All 1,200 interaction records are generated programmatically using RAND() across March 2026. Because timestamps, topics, wait times (20–450s), and resolution probabilities (~70% Resolved, ~18% Escalated, ~12% Unresolved) are uniformly distributed, query outputs validate SQL logic and aggregation accuracy rather than reflecting real-world seasonal spikes or topic-specific bottlenecks.
-
-Overlapping Session Timestamps in Repeat-Contact Logic: Because random start timestamps are generated independently per row, a single customer may occasionally have two simulated chats whose active windows overlap (chat_start_time < previous_chat_end_time), producing negative elapsed intervals unless filtered with hours_since_last_chat >= 0.
-
-Simplified Agent-to-Topic Routing: Interactions are assigned randomly across all agents rather than routing complex escalations strictly to Tier 2 or Tier 3 specialists.
-
-How to Run
-Execute schema.sql to create the support_analytics database and tables.
-
-Execute data_population.sql to populate the 15 agents, 100 customers, and 1,200 chat interactions.
-
-Run analysis_queries.sql in MySQL 8.0+ (required for window functions and recursive CTEs).
+```text
++---------------------------+          +---------------------------------------+
+|          agents           |          |           chat_interactions           |
++---------------------------+          +---------------------------------------+
+| PK | agent_id     | INT   |<---+ +-->| PK | chat_id            | INT         |
+|    | agent_name   | VCHAR |    | |   | FK | customer_id        | INT         |
+|    | tier         | ENUM  |    +-|---+ FK | agent_id           | INT         |
+|    | shift        | ENUM  |      |   |    | chat_start_time    | DATETIME    |
+|    | hire_date    | DATE  |      |   |    | chat_end_time      | DATETIME    |
++---------------------------+      |   |    | wait_time_seconds  | INT         |
+                                   |   |    | topic              | VARCHAR     |
++---------------------------+      |   |    | resolution_status  | ENUM        |
+|         customers         |      |   |    | csat_score         | INT (NULL)  |
++---------------------------+      |   +---------------------------------------+
+| PK | customer_id  | INT   |<-----+
+|    | customer_name| VCHAR |
+|    | email        | VCHAR |
+|    | account_tier | ENUM  |
+|    | signup_date  | DATE  |
++---------------------------+
