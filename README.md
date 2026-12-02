@@ -1,83 +1,49 @@
-# 📊 Customer Support Operations & Chat Performance Analytics (MySQL)
+Customer Support SQL Analytics
+An end-to-end MySQL analytics project modeling customer chat support operations across 15 agents, 100 customers, and 1,200 support interactions. Built to translate real-world contact center KPIs—queue wait times, handle duration, First Contact Resolution (FCR), SLA compliance, CSAT, and repeat contacts—into actionable operational reporting.
 
-An end-to-end SQL analytics project evaluating workforce efficiency, queue dynamics, customer satisfaction (CSAT), and Service Level Agreement (SLA) adherence across 1,200+ chat interactions.
+Business Problem & Objectives
+Support operations teams need visibility into where customer friction occurs and whether delays stem from staffing gaps or complex issue types. This project answers six core operational questions:
 
----
+Shift Performance & Efficiency: Compare chat volume, average queue wait time, average handle time, and CSAT across Morning, Evening, and Night shifts.
 
-## 📌 Executive Summary & Business Objective
+Topic Friction & Escalations: Measure resolution and escalation rates by contact topic (Billing, Account Access, Bug Report, Subscription, Technical Issue).
 
-Support operations teams often face conflicting pressures: minimizing customer wait times and handle times while maintaining high resolution rates and customer satisfaction. 
+Agent Performance Scorecards: Rank agents within their respective shifts by average CSAT alongside total chat volume.
 
-This project explores operational friction points using a relational database modeled in **MySQL 8.0**. Key business goals include:
-1. Identifying workload and performance disparities across shifts (**Morning, Evening, Night**).
-2. Measuring First-Contact Resolution (FCR) and ticket escalation rates by contact driver.
-3. Ranking agent performance equitably using multi-partition window functions.
-4. Detecting repeat customer contacts within rolling 24-hour windows.
-5. Evaluating SLA queue breaches across customer account tiers (**Free, Pro, Enterprise**).
-6. Analyzing hourly chat arrival heatmaps to guide workforce staffing.
+24-Hour Repeat Contact Detection: Flag consecutive interactions from the same customer occurring within 24 hours of a previous chat ending.
 
----
+SLA Breach Impact by Account Tier: Track queue wait times exceeding the 120-second SLA threshold across Free, Pro, and Enterprise customers.
 
-## 🏗️ Relational Schema & Data Architecture
+Hourly Arrival Heatmap: Categorize hourly chat volume (Peak, Moderate, Low) alongside average wait times to support workforce scheduling.
 
-The project consists of three core tables enforcing primary keys, foreign keys, `ENUM` types for clean categorical grouping, and `CHECK` constraints for data integrity.
+Database Schema
+The support_analytics database follows a star-inspired relational design with two dimension tables (agents, customers) and one central fact table (chat_interactions):
 
-```mermaid
-erDiagram
-    CUSTOMERS ||--o{ CHAT_INTERACTIONS : places
-    AGENTS ||--o{ CHAT_INTERACTIONS : handles
+agents: Stores agent_id (PK), agent_name, tier (Tier 1–Tier 3), shift (Morning, Evening, Night), and hire_date.
 
-    CUSTOMERS {
-        int customer_id PK
-        string customer_name
-        string email UK
-        enum account_tier
-        date signup_date
-    }
+customers: Stores customer_id (PK), customer_name, email, account_tier (Free, Pro, Enterprise), and signup_date.
 
-    AGENTS {
-        int agent_id PK
-        string agent_name
-        enum tier
-        enum shift
-        date hire_date
-    }
+chat_interactions: Stores chat_id (PK), customer_id (FK), agent_id (FK), chat_start_time, chat_end_time, wait_time_seconds, topic, resolution_status (Resolved, Escalated, Unresolved), and csat_score (1–5, nullable for unrated chats).
 
-    CHAT_INTERACTIONS {
-        int chat_id PK
-        int customer_id FK
-        int agent_id FK
-        datetime chat_start_time
-        datetime chat_end_time
-        int wait_time_seconds
-        string topic
-        enum resolution_status
-        int csat_score
-    }
-```
+SQL Techniques Demonstrated
+Window Functions: LAG() with PARTITION BY customer_id ORDER BY chat_start_time to calculate elapsed hours between consecutive customer chats; ROW_NUMBER() with PARTITION BY shift for intra-shift agent rankings.
 
-## 🛠️ Tech Stack & SQL Concepts Applied
+Conditional Aggregation: SUM(CASE WHEN ... THEN 1 ELSE 0 END) to compute resolution counts, escalation counts, and SLA breaches in a single table scan.
 
-* **RDBMS:** MySQL 8.0+
-* **Data Aggregation & Grouping:** Multi-level `GROUP BY`, `COUNT(DISTINCT)`, `AVG()`, `ROUND()`
-* **Conditional Aggregation:** `SUM(CASE WHEN ...)` to compute resolution, escalation, and SLA breach rates in a single scan.
-* **Window Functions:** 
-  * `ROW_NUMBER()` / `DENSE_RANK()` with `PARTITION BY` for localized shift rankings.
-  * `LAG()` for chronological, cross-row customer touchpoint tracking.
-* **Modular Code Structure:** Common Table Expressions (**CTEs**) for separation of base aggregations from ratio calculations.
-* **Defensive Calculations:** `NULLIF()` to eliminate division-by-zero risks on dynamic denominators.
-* **Temporal Calculations:** `TIMESTAMPDIFF()` for accurate minute-based Average Handle Time (AHT) and `HOUR()` for queue arrival clustering.
+Defensive SQL & Null Handling: NULLIF() to prevent division-by-zero errors in rate calculations, LEFT JOINs from dimension tables to retain zero-activity records, and natural AVG() exclusion of NULL CSAT ratings.
 
----
+Common Table Expressions (CTEs) & Recursive Generation: Multi-step analytical CTEs for clean metric separation, plus recursive CTEs (WITH RECURSIVE) to generate reproducible customer and interaction records without external CSV dependencies.
 
----
+Project Scope & Limitations
+Synthetic Uniform Data Distribution: All 1,200 interaction records are generated programmatically using RAND() across March 2026. Because timestamps, topics, wait times (20–450s), and resolution probabilities (~70% Resolved, ~18% Escalated, ~12% Unresolved) are uniformly distributed, query outputs validate SQL logic and aggregation accuracy rather than reflecting real-world seasonal spikes or topic-specific bottlenecks.
 
-## 👤 Author & Contact
+Overlapping Session Timestamps in Repeat-Contact Logic: Because random start timestamps are generated independently per row, a single customer may occasionally have two simulated chats whose active windows overlap (chat_start_time < previous_chat_end_time), producing negative elapsed intervals unless filtered with hours_since_last_chat >= 0.
 
-**Abhinandan Kumar**  
-*Aspiring Data Analyst / Business Analyst*
+Simplified Agent-to-Topic Routing: Interactions are assigned randomly across all agents rather than routing complex escalations strictly to Tier 2 or Tier 3 specialists.
 
-* **GitHub:** [@abhinandanrajput0307-svg](https://github.com/abhinandanrajput0307-svg)
-* **Email:** abhinandanrajput0307@gmail.com
+How to Run
+Execute schema.sql to create the support_analytics database and tables.
 
-> *Open to Data Analyst, Junior Data Analyst, and Business Analyst roles. Feel free to connect or reach out regarding collaboration opportunities!*
+Execute data_population.sql to populate the 15 agents, 100 customers, and 1,200 chat interactions.
+
+Run analysis_queries.sql in MySQL 8.0+ (required for window functions and recursive CTEs).
